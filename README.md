@@ -1,0 +1,11 @@
+# Teleprompter Audio → MP3
+
+Teleprompter che registra solo l'audio ed esporta in MP3. Nessuna installazione: apri `index.html` nel browser (Chrome/Edge/Firefox), tutto funziona offline.
+
+- Incolla o apri un `.txt` come copione; il testo scorre durante la registrazione (velocità, grandezza, specchio regolabili)
+- Registra / Pausa / Stop, con conto alla rovescia e indicatore di livello
+- Cancellazione eco/rumore/AGC disattivate per un audio pulito
+- Export MP3 (128–320 kbps, mono/stereo) con nome file modificabile; più take in lista
+- Scorciatoie: Spazio = registra/stop, P = pausa, ↑/↓ = velocità
+
+Encoder MP3: [lamejs](https://github.com/zhuker/lamejs) (LGPL, vedi `LICENSE-lamejs`).

@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teleprompter Audio → MP3</title>
+<style>
+  :root { --bg:#0e0f12; --panel:#181a20; --line:#2a2d36; --text:#e9eaee; --dim:#8b90a0; --acc:#4f8cff; --rec:#ff4d4d; --ok:#38c172; }
+  * { box-sizing:border-box; }
+  html,body { height:100%; margin:0; }
+  body { background:var(--bg); color:var(--text); font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; display:flex; flex-direction:column; }
+  header { display:flex; align-items:center; gap:12px; padding:10px 16px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0 8px 0 0; font-weight:600; }
+  button, select, input { font:inherit; color:var(--text); }
+  button { background:#262a35; border:1px solid var(--line); border-radius:8px; padding:8px 14px; cursor:pointer; }
+  button:hover:not(:disabled) { background:#2f3442; }
+  button:disabled { opacity:.4; cursor:not-allowed; }
+  button.primary { background:var(--acc); border-color:var(--acc); color:#fff; }
+  button.rec { background:var(--rec); border-color:var(--rec); color:#fff; font-weight:600; }
+  select, input[type=number] { background:#262a35; border:1px solid var(--line); border-radius:8px; padding:7px 10px; }
+  label.ctl { display:flex; align-items:center; gap:6px; color:var(--dim); font-size:13px; }
+  input[type=range] { accent-color:var(--acc); width:110px; }
+  main { flex:1; display:flex; min-height:0; }
+  #editorPane { width:34%; min-width:260px; display:flex; flex-direction:column; border-right:1px solid var(--line); }
+  #editorPane .bar { padding:8px 12px; display:flex; gap:8px; align-items:center; color:var(--dim); font-size:13px; }
+  #script { flex:1; resize:none; background:var(--bg); color:var(--text); border:0; padding:14px; font:15px/1.5 inherit; outline:none; }
+  #stage { flex:1; position:relative; overflow:hidden; min-width:0; }
+  #prompter { position:absolute; inset:0; overflow-y:scroll; scrollbar-width:none; padding:42vh 8% 60vh; }
+  #prompter::-webkit-scrollbar { display:none; }
+  #prompter p { margin:0 0 .9em; white-space:pre-wrap; word-break:break-word; }
+  #prompter.mirror { transform:scaleX(-1); }
+  #guide { position:absolute; left:0; right:0; top:42vh; height:0; border-top:2px solid rgba(79,140,255,.55); pointer-events:none; }
+  #guide::before { content:"▶"; position:absolute; left:6px; top:-13px; color:var(--acc); font-size:14px; }
+  #countdown { position:absolute; inset:0; display:none; align-items:center; justify-content:center; font-size:30vh; font-weight:700; background:rgba(0,0,0,.6); }
+  footer { background:var(--panel); border-top:1px solid var(--line); padding:10px 16px; display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+  #timer { font:600 22px ui-monospace,Menlo,Consolas,monospace; min-width:92px; }
+  #meter { width:160px; height:10px; background:#262a35; border-radius:5px; overflow:hidden; }
+  #meter i { display:block; height:100%; width:0; background:var(--ok); transition:width .05s; }
+  #status { color:var(--dim); font-size:13px; flex:1; min-width:160px; }
+  #takes { background:var(--panel); border-top:1px solid var(--line); padding:8px 16px; display:none; flex-direction:column; gap:6px; max-height:170px; overflow:auto; }
+  .take { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .take input.name { background:#262a35; border:1px solid var(--line); border-radius:6px; padding:5px 8px; width:210px; }
+  .take audio { height:32px; }
+  .take .meta { color:var(--dim); font-size:12px; }
+  @media (max-width:760px){ main{flex-direction:column;} #editorPane{width:100%;height:30%;border-right:0;border-bottom:1px solid var(--line);} }
+</style>
+</head>
+<body>
+<header>
+  <h1>🎙️ Teleprompter Audio</h1>
+  <label class="ctl">Microfono <select id="mic"></select></label>
+  <label class="ctl">Qualità
+    <select id="bitrate">
+      <option value="128">MP3 128 kbps</option>
+      <option value="192" selected>MP3 192 kbps</option>
+      <option value="256">MP3 256 kbps</option>
+      <option value="320">MP3 320 kbps</option>
+    </select>
+  </label>
+  <label class="ctl">Canali
+    <select id="channels"><option value="1" selected>Mono</option><option value="2">Stereo</option></select>
+  </label>
+  <label class="ctl">Conto alla rovescia
+    <select id="cd"><option value="0">No</option><option value="3" selected>3 s</option><option value="5">5 s</option></select>
+  </label>
+</header>
+
+<main>
+  <section id="editorPane">
+    <div class="bar">
+      Copione
+      <button id="loadBtn">Apri .txt</button>
+      <input type="file" id="file" accept=".txt,text/plain" hidden>
+      <span id="wc" style="margin-left:auto"></span>
+    </div>
+    <textarea id="script" spellcheck="false" placeholder="Incolla qui il testo da leggere…"></textarea>
+  </section>
+
+  <section id="stage">
+    <div id="prompter"></div>
+    <div id="guide"></div>
+    <div id="countdown"></div>
+  </section>
+</main>
+
+<div id="takes"></div>
+
+<footer>
+  <button id="recBtn" class="rec">● Registra</button>
+  <button id="pauseBtn" disabled>⏸ Pausa</button>
+  <button id="stopBtn" disabled>■ Stop</button>
+  <span id="timer">00:00.0</span>
+  <div id="meter"><i></i></div>
+  <label class="ctl">Velocità <input type="range" id="speed" min="0" max="200" value="40"></label>
+  <label class="ctl">Testo <input type="range" id="size" min="20" max="120" value="52"></label>
+  <label class="ctl"><input type="checkbox" id="mirror"> Specchio</label>
+  <label class="ctl"><input type="checkbox" id="follow" checked> Scorri in registrazione</label>
+  <span id="status">Pronto. Spazio = registra/stop · ↑↓ = velocità</span>
+</footer>
+
+<script src="lame.min.js"></script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const scriptEl = $('script'), prompter = $('prompter');
+  const KEY = 'tp-script-v1';
+
+  // ---------- Copione / prompter ----------
+  scriptEl.value = localStorage.getItem(KEY) || 'Incolla qui il tuo copione.\n\nPremi Registra: il testo scorrerà da solo e l\'audio verrà registrato.\nAlla fine premi Stop e scarica il file MP3.';
+  function renderScript() {
+    localStorage.setItem(KEY, scriptEl.value);
+    prompter.innerHTML = '';
+    scriptEl.value.split(/\n{2,}|\n/).forEach(t => {
+      const p = document.createElement('p'); p.textContent = t || ' '; prompter.appendChild(p);
+    });
+    const words = (scriptEl.value.trim().match(/\S+/g) || []).length;
+    $('wc').textContent = words + ' parole';
+  }
+  scriptEl.addEventListener('input', renderScript);
+  $('loadBtn').onclick = () => $('file').click();
+  $('file').onchange = async e => { const f = e.target.files[0]; if (f) { scriptEl.value = await f.text(); renderScript(); } e.target.value=''; };
+  const applySize = () => prompter.style.fontSize = $('size').value + 'px';
+  $('size').oninput = applySize; applySize();
+  $('mirror').onchange = e => prompter.classList.toggle('mirror', e.target.checked);
+
+  // Scorrimento fluido (px/s)
+  let scrolling = false, lastT = 0, pos = 0;
+  const speedPx = () => +$('speed').value;
+  function tick(t) {
+    if (scrolling) {
+      const dt = (t - lastT) / 1000;
+      pos += speedPx() * dt;
+      prompter.scrollTop = pos;
+    }
+    lastT = t; requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+  prompter.addEventListener('wheel', () => { pos = prompter.scrollTop; }, { passive:true });
+  prompter.addEventListener('scroll', () => { if (!scrolling) pos = prompter.scrollTop; });
+
+  // ---------- Microfono ----------
+  async function listMics() {
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
+    const cur = $('mic').value;
+    $('mic').innerHTML = devs.map((d,i) => `<option value="${d.deviceId}">${d.label || 'Microfono ' + (i+1)}</option>`).join('');
+    if (cur) $('mic').value = cur;
+  }
+  listMics().catch(()=>{});
+  navigator.mediaDevices?.addEventListener?.('devicechange', () => listMics().catch(()=>{}));
+
+  // ---------- Registrazione (PCM grezzo → MP3) ----------
+  let ctx, stream, src, proc, chunks = [], recording = false, paused = false, sampleRate = 44100;
+  let elapsed = 0, startedAt = 0, timerId = null;
+  const status = s => $('status').textContent = s;
+
+  function fmt(sec) { const m = Math.floor(sec/60), s = sec - m*60; return String(m).padStart(2,'0') + ':' + s.toFixed(1).padStart(4,'0'); }
+  function updateTimer() { const e = elapsed + (paused || !recording ? 0 : (performance.now() - startedAt)/1000); $('timer').textContent = fmt(e); }
+
+  async function countdown(n) {
+    const el = $('countdown'); el.style.display = 'flex';
+    for (let i = n; i > 0; i--) { el.textContent = i; await new Promise(r => setTimeout(r, 1000)); }
+    el.style.display = 'none';
+  }
+
+  async function startRec() {
+    if (!navigator.mediaDevices?.getUserMedia) { status('Il browser non supporta l\'accesso al microfono (serve HTTPS o localhost).'); return; }
+    try {
+      // Niente cancellazione eco/rumore/AGC: audio pulito e naturale per il doppiaggio
+      stream = await navigator.mediaDevices.getUserMedia({ audio: {
+        deviceId: $('mic').value ? { exact: $('mic').value } : undefined,
+        echoCancellation:false, noiseSuppression:false, autoGainControl:false, channelCount:{ ideal:2 }
+      }});
+    } catch (e) { status('Microfono non disponibile: ' + e.message); return; }
+    listMics().catch(()=>{});
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    sampleRate = ctx.sampleRate;
+    src = ctx.createMediaStreamSource(stream);
+    const nCh = Math.min(2, src.channelCount || 1);
+    proc = ctx.createScriptProcessor(4096, nCh, nCh);
+    chunks = [];
+    proc.onaudioprocess = e => {
+      const inp = e.inputBuffer, L = inp.getChannelData(0), R = inp.numberOfChannels > 1 ? inp.getChannelData(1) : L;
+      let peak = 0; for (let i = 0; i < L.length; i++) { const a = Math.abs(L[i]); if (a > peak) peak = a; }
+      $('meter').firstElementChild.style.width = Math.min(100, peak * 100) + '%';
+      $('meter').firstElementChild.style.background = peak > .97 ? 'var(--rec)' : 'var(--ok)';
+      if (recording && !paused) chunks.push([new Float32Array(L), new Float32Array(R)]);
+    };
+    const mute = ctx.createGain(); mute.gain.value = 0; // niente ritorno audio in cuffia/casse
+    src.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
+
+    $('recBtn').disabled = true; setBusy(true);
+    const n = +$('cd').value;
+    if (n) { status('Preparati…'); await countdown(n); }
+
+    recording = true; paused = false; elapsed = 0; startedAt = performance.now();
+    timerId = setInterval(updateTimer, 100);
+    if ($('follow').checked) scrolling = true;
+    $('pauseBtn').disabled = false; $('stopBtn').disabled = false;
+    status('● Registrazione in corso…');
+  }
+
+  function setBusy(b) { $('mic').disabled = b; $('bitrate').disabled = b; $('channels').disabled = b; }
+
+  function togglePause() {
+    if (!recording) return;
+    if (!paused) { paused = true; elapsed += (performance.now() - startedAt)/1000; scrolling = false; $('pauseBtn').textContent = '▶ Riprendi'; status('⏸ In pausa'); }
+    else { paused = false; startedAt = performance.now(); if ($('follow').checked) scrolling = true; $('pauseBtn').textContent = '⏸ Pausa'; status('● Registrazione in corso…'); }
+  }
+
+  async function stopRec() {
+    if (!recording) return;
+    if (!paused) elapsed += (performance.now() - startedAt)/1000;
+    recording = false; paused = false; scrolling = false; clearInterval(timerId); updateTimer();
+    proc.onaudioprocess = null; proc.disconnect(); src.disconnect();
+    stream.getTracks().forEach(t => t.stop()); await ctx.close();
+    $('meter').firstElementChild.style.width = '0';
+    $('pauseBtn').textContent = '⏸ Pausa'; $('pauseBtn').disabled = true; $('stopBtn').disabled = true;
+    status('Conversione in MP3…');
+    await new Promise(r => setTimeout(r, 30));
+    try { await addTake(await encodeMp3(chunks, sampleRate, +$('channels').value, +$('bitrate').value), elapsed); status('Fatto! Scarica il file qui sotto.'); }
+    catch (e) { status('Errore di codifica: ' + e.message); }
+    chunks = []; $('recBtn').disabled = false; setBusy(false);
+  }
+
+  const toI16 = f => { const o = new Int16Array(f.length); for (let i = 0; i < f.length; i++) { const s = Math.max(-1, Math.min(1, f[i])); o[i] = s < 0 ? s * 0x8000 : s * 0x7FFF; } return o; };
+
+  async function encodeMp3(chs, sr, nCh, kbps) {
+    if (!chs.length) throw new Error('nessun audio registrato');
+    const enc = new lamejs.Mp3Encoder(nCh, sr, kbps), out = [];
+    for (let i = 0; i < chs.length; i++) {
+      const l = toI16(chs[i][0]);
+      const buf = nCh === 1 ? enc.encodeBuffer(l) : enc.encodeBuffer(l, toI16(chs[i][1]));
+      if (buf.length) out.push(new Uint8Array(buf));
+      if (i % 40 === 0) { status(`Conversione in MP3… ${Math.round(i / chs.length * 100)}%`); await new Promise(r => setTimeout(r)); }
+    }
+    const end = enc.flush(); if (end.length) out.push(new Uint8Array(end));
+    return new Blob(out, { type:'audio/mpeg' });
+  }
+
+  // ---------- Elenco registrazioni ----------
+  let takeN = 0;
+  async function addTake(blob, dur) {
+    takeN++;
+    const url = URL.createObjectURL(blob), d = new Date(), pad = n => String(n).padStart(2,'0');
+    const def = `doppiaggio_${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+    const row = document.createElement('div'); row.className = 'take';
+    row.innerHTML = `<input class="name" value="${def}"><span>.mp3</span><audio controls src="${url}"></audio>
+      <span class="meta">${fmt(dur)} · ${(blob.size/1048576).toFixed(2)} MB</span><button class="primary">⬇ Scarica MP3</button><button>🗑</button>`;
+    const [nameEl, , , , dl, del] = [row.querySelector('.name'), 0, 0, 0, row.querySelectorAll('button')[0], row.querySelectorAll('button')[1]];
+    dl.onclick = () => { const a = document.createElement('a'); a.href = url; a.download = (nameEl.value.trim() || def).replace(/[\\/:*?"<>|]/g,'_') + '.mp3'; a.click(); };
+    del.onclick = () => { URL.revokeObjectURL(url); row.remove(); if (!$('takes').children.length) $('takes').style.display = 'none'; };
+    $('takes').style.display = 'flex'; $('takes').prepend(row);
+  }
+
+  // ---------- Comandi ----------
+  $('recBtn').onclick = () => { pos = 0; prompter.scrollTop = 0; startRec(); };
+  $('pauseBtn').onclick = togglePause;
+  $('stopBtn').onclick = stopRec;
+  window.addEventListener('keydown', e => {
+    if (/^(TEXTAREA|INPUT|SELECT)$/.test(e.target.tagName) && e.target.type !== 'range' && e.target.type !== 'checkbox') return;
+    if (e.code === 'Space') { e.preventDefault(); recording ? stopRec() : (!$('recBtn').disabled && $('recBtn').click()); }
+    else if (e.code === 'KeyP') togglePause();
+    else if (e.code === 'ArrowUp') { e.preventDefault(); $('speed').value = Math.min(200, +$('speed').value + 5); }
+    else if (e.code === 'ArrowDown') { e.preventDefault(); $('speed').value = Math.max(0, +$('speed').value - 5); }
+  });
+  window.addEventListener('beforeunload', e => { if (recording || $('takes').children.length) { e.preventDefault(); e.returnValue = ''; } });
+
+  renderScript();
+})();
+</script>
+</body>
+</html>

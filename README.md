@@ -9,3 +9,6 @@ Teleprompter che registra solo l'audio ed esporta in MP3. Nessuna installazione:
 - Scorciatoie: Spazio = registra/stop, P = pausa, ↑/↓ = velocità
 
 Encoder MP3: [lamejs](https://github.com/zhuker/lamejs) (LGPL, vedi `LICENSE-lamejs`).
+
+## Telefono (PWA)
+Pubblicala su un hosting HTTPS (es. GitHub Pages), aprila dal telefono e scegli *Aggiungi a schermata Home* / *Installa app*.

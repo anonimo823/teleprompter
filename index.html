@@ -283,7 +283,17 @@
     row.innerHTML = `<input class="name" value="${def}"><span>.mp3</span><audio controls src="${url}"></audio>
       <span class="meta">${fmt(dur)} · ${(blob.size/1048576).toFixed(2)} MB</span><button class="primary">⬇ Scarica MP3</button><button>🗑</button>`;
     const [nameEl, , , , dl, del] = [row.querySelector('.name'), 0, 0, 0, row.querySelectorAll('button')[0], row.querySelectorAll('button')[1]];
-    dl.onclick = () => { const a = document.createElement('a'); a.href = url; a.download = (nameEl.value.trim() || def).replace(/[\\/:*?"<>|]/g,'_') + '.mp3'; a.click(); };
+    const native = window.Capacitor?.isNativePlatform?.();
+    if (native) dl.textContent = '⬇ Salva / Condividi';
+    const toB64 = b => new Promise(res => { const f = new FileReader(); f.onload = () => res(f.result.split(',')[1]); f.readAsDataURL(b); });
+    const fileName = () => (nameEl.value.trim() || def).replace(/[\\/:*?"<>|]/g,'_') + '.mp3';
+    dl.onclick = native ? async () => {
+      try {
+        const P = window.Capacitor.Plugins, fn = fileName();
+        const r = await P.Filesystem.writeFile({ path: fn, data: await toB64(blob), directory: 'CACHE' });
+        await P.Share.share({ title: fn, url: r.uri, dialogTitle: 'Salva o condividi MP3' });
+      } catch (e) { if (!/cancel/i.test(e.message || '')) status('Errore salvataggio: ' + (e.message || e)); }
+    } : () => { const a = document.createElement('a'); a.href = url; a.download = fileName(); a.click(); };
     del.onclick = () => { URL.revokeObjectURL(url); row.remove(); if (!$('takes').children.length) $('takes').style.display = 'none'; };
     $('takes').style.display = 'flex'; $('takes').prepend(row);
   }

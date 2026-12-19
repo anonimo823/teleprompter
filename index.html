@@ -48,6 +48,12 @@
   .take audio { height:32px; }
   .take .meta { color:var(--dim); font-size:12px; }
   #editBtn{display:none;}
+  body.rec header, body.rec #takes, body.rec #editorPane, body.rec footer .opt, body.rec #editBtn { display:none !important; }
+  body.rec footer { position:absolute; left:0; right:0; bottom:0; background:rgba(14,15,18,.82); padding-bottom:max(10px, env(safe-area-inset-bottom)); justify-content:center; z-index:10; }
+  body.rec #status { flex:0 1 auto; text-align:center; }
+  body.rec main { position:fixed; inset:0; } body.rec #stage { position:absolute; inset:0; }
+  button { touch-action:manipulation; } html { -webkit-text-size-adjust:100%; overscroll-behavior:none; }
+  @media (max-width:760px) and (pointer:coarse){ button,select{min-height:42px;} #recBtn,#stopBtn,#pauseBtn{min-height:48px;padding:8px 16px;} }
   @media (max-width:760px){
     main{position:relative;} #editorPane{display:none;position:absolute;inset:0;width:100%;z-index:5;background:var(--bg);border:0;}
     body.editing #editorPane{display:flex;} #editBtn{display:inline-block;}
@@ -104,11 +110,11 @@
   <button id="stopBtn" disabled>■ Stop</button>
   <span id="timer">00:00.0</span>
   <div id="meter"><i></i></div>
-  <label class="ctl">Velocità <input type="range" id="speed" min="0" max="200" value="40"></label>
-  <label class="ctl">Testo <input type="range" id="size" min="20" max="120" value="52"></label>
-  <label class="ctl"><input type="checkbox" id="mirror"> Specchio</label>
-  <label class="ctl"><input type="checkbox" id="follow" checked> Scorri in registrazione</label>
-  <span id="status">Pronto. Spazio = registra/stop · ↑↓ = velocità</span>
+  <label class="ctl opt">Velocità <input type="range" id="speed" min="0" max="200" value="40"></label>
+  <label class="ctl opt">Testo <input type="range" id="size" min="20" max="120" value="52"></label>
+  <label class="ctl opt"><input type="checkbox" id="mirror"> Specchio</label>
+  <label class="ctl opt"><input type="checkbox" id="follow" checked> Scorri in registrazione</label>
+  <span id="status">Pronto. In registrazione tocca il testo per pausa/ripresa</span>
 </footer>
 
 <script src="lame.min.js"></script>
@@ -176,15 +182,29 @@
     el.style.display = 'none';
   }
 
+  let wake = null;
+  async function enterFull() {
+    document.body.classList.add('rec');
+    try { const el = document.documentElement; await (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el, { navigationUI:'hide' }); } catch(e) {}
+    try { await screen.orientation?.lock?.('portrait').catch(()=>{}); } catch(e) {}
+    try { wake = await navigator.wakeLock?.request('screen'); } catch(e) {}
+  }
+  function leaveFull() {
+    document.body.classList.remove('rec');
+    if (document.fullscreenElement) document.exitFullscreen().catch(()=>{});
+    try { screen.orientation?.unlock?.(); } catch(e) {}
+    try { wake?.release(); } catch(e) {} wake = null;
+  }
   async function startRec() {
     if (!navigator.mediaDevices?.getUserMedia) { status('Il browser non supporta l\'accesso al microfono (serve HTTPS o localhost).'); return; }
+    enterFull(); // deve partire subito dal tocco dell'utente
     try {
       // Niente cancellazione eco/rumore/AGC: audio pulito e naturale per il doppiaggio
       stream = await navigator.mediaDevices.getUserMedia({ audio: {
         deviceId: $('mic').value ? { exact: $('mic').value } : undefined,
         echoCancellation:false, noiseSuppression:false, autoGainControl:false, channelCount:{ ideal:2 }
       }});
-    } catch (e) { status('Microfono non disponibile: ' + e.message); return; }
+    } catch (e) { leaveFull(); status('Microfono non disponibile: ' + e.message); return; }
     listMics().catch(()=>{});
     ctx = new (window.AudioContext || window.webkitAudioContext)();
     if (ctx.state === 'suspended') await ctx.resume();
@@ -228,6 +248,7 @@
     recording = false; paused = false; scrolling = false; clearInterval(timerId); updateTimer();
     proc.onaudioprocess = null; proc.disconnect(); src.disconnect();
     stream.getTracks().forEach(t => t.stop()); await ctx.close();
+    leaveFull();
     $('meter').firstElementChild.style.width = '0';
     $('pauseBtn').textContent = '⏸ Pausa'; $('pauseBtn').disabled = true; $('stopBtn').disabled = true;
     status('Conversione in MP3…');
@@ -271,6 +292,8 @@
   $('recBtn').onclick = () => { pos = 0; prompter.scrollTop = 0; startRec(); };
   $('pauseBtn').onclick = togglePause;
   $('stopBtn').onclick = stopRec;
+  prompter.addEventListener('click', () => { if (recording) togglePause(); }); // tocca il testo per pausa/ripresa
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && recording) document.body.classList.add('rec'); });
   window.addEventListener('keydown', e => {
     if (/^(TEXTAREA|INPUT|SELECT)$/.test(e.target.tagName) && e.target.type !== 'range' && e.target.type !== 'checkbox') return;
     if (e.code === 'Space') { e.preventDefault(); recording ? stopRec() : (!$('recBtn').disabled && $('recBtn').click()); }

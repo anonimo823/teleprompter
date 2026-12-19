@@ -5,3 +5,4 @@ app/android/app/build/
 app/android/.gradle/
 app/android/local.properties
 *.apk
+!download/*.apk

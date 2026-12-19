@@ -16,4 +16,4 @@ Pubblicala su un hosting HTTPS (es. GitHub Pages), aprila dal telefono e scegli 
 ## App Android (APK)
 Nella cartella `app/` c'è il progetto Capacitor che impacchetta la stessa pagina web in un APK.
 Build: `cd app && npm i && node sync-web.js && npx cap sync android && cd android && ./gradlew assembleDebug`.
-L'APK pronto è nella sezione *Releases* del repository.
+L'APK pronto è in `download/Teleprompter-Audio.apk`.
